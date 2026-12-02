@@ -1,0 +1,170 @@
+"""
+automate_lyric_reels.py — 28s Main Hook Pipeline + Instagram Post
+==================================================================
+Full automated pipeline: pick song -> LRCLIB lyrics -> download audio ->
+art direction -> BG video -> Gemini chorus + vocal-energy Hinglish subtitles ->
+render 28s reel -> upload to catbox.moe -> post to Instagram via Make.com
+
+Run:  python automate_lyric_reels.py
+"""
+
+import os
+import sys
+import tempfile
+import time
+import requests
+
+if sys.platform == "win32":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stderr.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
+from song_library       import pick_random_song, get_last_used_song, save_last_used_song
+from lyrics_syncer      import fetch_synced_track
+from song_downloader    import download_song
+from smart_art_director import analyze_song_aesthetic
+from auto_bg_manager    import fetch_dynamic_bg_clip
+from perfect_vocal_sync import extract_vocal_word_timings
+from studio_composer    import compose_studio_reel
+
+MAKE_WEBHOOK_URL = os.getenv("MAKE_WEBHOOK_URL") or "https://hook.eu1.make.com/5z1u5tdou8bdeopqe5craj90quzn6vxa"
+DOWNLOAD_DIR     = os.path.join(os.path.dirname(__file__), "downloads")
+REEL_DURATION    = 28.0
+
+os.makedirs(DOWNLOAD_DIR, exist_ok=True)
+
+
+def upload_to_catbox(file_path: str) -> str:
+    print("\n[Upload] Uploading video to catbox.moe…")
+    with open(file_path, "rb") as f:
+        res = requests.post(
+            "https://catbox.moe/user/api.php",
+            data={"reqtype": "fileupload"},
+            files={"fileToUpload": f},
+            timeout=120,
+        )
+    if res.status_code == 200 and res.text.startswith("http"):
+        url = res.text.strip()
+        print(f"[Upload] ✓ Public URL: {url}")
+        return url
+    raise RuntimeError(f"catbox.moe upload failed: {res.status_code} — {res.text[:200]}")
+
+
+def post_to_instagram(public_video_url: str, caption: str):
+    print("\n[Instagram] Sending to Make.com webhook…")
+    res = requests.post(MAKE_WEBHOOK_URL, json={"video_url": public_video_url, "caption": caption}, timeout=30)
+    print(f"[Instagram] Response: HTTP {res.status_code} — {res.text[:100]}")
+    if res.status_code == 200:
+        print("[Instagram] 🎉 Reel posted to Instagram!")
+    else:
+        print("[Instagram] ⚠ Webhook error. Check Make.com logs.")
+
+
+def run():
+    print("\n" + "=" * 65)
+    print("  🎵 LYRIC REEL AUTOMATION — 28s Main Hook + Real Hinglish")
+    print("=" * 65 + "\n")
+
+    # ── 1. Pick fresh song ────────────────────────────────────────────────────
+    last = get_last_used_song()
+    song = pick_random_song(exclude_title=last)
+    print(f"[1/7] Song: {song['title']} — {song.get('artist', '')} ({song.get('genre', '')})")
+
+    # ── 2. Fetch LRCLIB synced lyrics + master duration ───────────────────────
+    print("\n[2/7] Fetching LRCLIB synced lyrics…")
+    lrc_track = fetch_synced_track(song["title"], song.get("artist", ""))
+    lrc_lines = lrc_track.get("lines", [])
+    lrc_dur   = lrc_track.get("duration")
+    print(f"      LRC lines: {len(lrc_lines)} | Master dur: {lrc_dur or 'unknown'}s")
+
+    # ── 3. Download duration-matched audio ────────────────────────────────────
+    print("\n[3/7] Fetching audio (duration-matched)…")
+    audio_path = download_song(
+        song["yt_query"],
+        output_dir=DOWNLOAD_DIR,
+        target_duration=lrc_dur,
+    )
+
+    # ── 4. Gemini Smart Art Direction ─────────────────────────────────────────
+    print("\n[4/7] Gemini Smart Art Direction…")
+    art        = analyze_song_aesthetic(song["title"], song.get("artist", ""), song.get("genre", ""))
+    mood       = art.get("mood", "romantic")
+    start_rgb  = art.get("start_rgb",  [22, 32, 95])
+    end_rgb    = art.get("end_rgb",    [155, 28, 68])
+    ai_query   = art.get("bg_search_query", "")
+    ai_queries = art.get("bg_search_queries", [])
+    caption    = art.get("caption", f"🎵 {song['title']} — {song.get('artist', '')}")
+
+    # ── 5. Fetch unused mood-matched BG video ─────────────────────────────────
+    print("\n[5/7] Fetching unused mood-matched BG video…")
+    bg_path = fetch_dynamic_bg_clip(
+        song_title = song["title"],
+        mood       = mood,
+        ai_query   = ai_query,
+        ai_queries = ai_queries,
+    )
+    if not bg_path:
+        print("[5/7] ❌ No BG video available. Aborting.")
+        return
+
+    # ── 6. LRCLIB + Gemini chorus + vocal-energy Hinglish subtitles ───────────
+    print("\n[6/7] Aligning real Hinglish lyrics to vocal energy…")
+    sync         = extract_vocal_word_timings(
+        audio_path = audio_path,
+        song_title = song["title"],
+        artist     = song.get("artist", ""),
+        lrc_track  = lrc_track,
+        window_sec = REEL_DURATION,
+    )
+    chorus_start = sync["chorus_start"]
+    timed_words  = sync["words"]
+    print(f"      ✓ {len(timed_words)} Hinglish words synced across {REEL_DURATION:.0f}s chorus")
+
+    # ── 7. Render studio reel to temp file, upload & delete ───────────────────
+    print("\n[7/7] Compositing studio reel…")
+    safe = "".join(c if c.isalnum() else "_" for c in song["title"])[:30]
+    out  = os.path.join(tempfile.gettempdir(), f"lyric_{safe}_{int(time.time())}.mp4")
+    try:
+        compose_studio_reel(
+            bg_video_path = bg_path,
+            audio_path    = audio_path,
+            timed_words   = timed_words,
+            start_sec     = chorus_start,
+            total_sec     = REEL_DURATION,
+            start_rgb     = start_rgb,
+            end_rgb       = end_rgb,
+            output_path   = out,
+            beat_env      = sync.get("beat_env"),
+            vocal_env     = sync.get("vocal_env"),
+            song_title    = song["title"],
+            artist        = song.get("artist", ""),
+        )
+
+        if not os.path.exists(out):
+            print("[Render] ❌ Output video not found. Aborting.")
+            return
+
+        size_mb = os.path.getsize(out) / (1024 * 1024)
+        print(f"[Render] ✓ {os.path.basename(out)}  ({size_mb:.1f} MB)")
+
+        # ── Upload + Post ─────────────────────────────────────────────────────
+        public_url = upload_to_catbox(out)
+        post_to_instagram(public_url, caption)
+        save_last_used_song(song["title"])
+    finally:
+        if os.path.exists(out):
+            try:
+                os.remove(out)
+                print("[Cleanup] ✓ Removed temporary MP4 (not saved to output_reels).")
+            except OSError:
+                pass
+
+    print("\n" + "=" * 65)
+    print("  ✅ PIPELINE COMPLETE — 28s Lyric Reel Done!")
+    print("=" * 65 + "\n")
+
+
+if __name__ == "__main__":
+    run()

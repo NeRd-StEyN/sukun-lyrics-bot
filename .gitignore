@@ -1,0 +1,12 @@
+# Secrets & Python caches
+.env
+__pycache__/
+*.py[cod]
+*.log
+
+# Heavy media caches & outputs (auto-fetched at runtime)
+output_reels/
+assets/models/
+downloads/*
+!downloads/art_history.json
+!downloads/bg_history.json
