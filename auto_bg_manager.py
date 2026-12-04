@@ -85,6 +85,13 @@ def _save_bg_history(history: dict):
         pass
 
 
+def _yt_cookie_args() -> list[str]:
+    cookie_file = os.getenv("YT_COOKIES_FILE", "").strip()
+    if cookie_file and os.path.exists(cookie_file) and os.path.getsize(cookie_file) > 50:
+        return ["--cookies", cookie_file]
+    return ["--no-cookies"]
+
+
 def _search_candidates(query: str, max_results: int = 10) -> list:
     """Fast flat metadata scan via yt-dlp without downloading videos."""
     cmd = [
@@ -92,7 +99,7 @@ def _search_candidates(query: str, max_results: int = 10) -> list:
         f"ytsearch{max_results}:{query}",
         "--flat-playlist",
         "--print", "%(id)s\t%(duration)s\t%(title)s",
-        "--no-cookies",
+        *_yt_cookie_args(),
         "--quiet",
         "--no-warnings",
     ]
@@ -124,12 +131,14 @@ def _download_by_id(vid_id: str, out_file: str, ffmpeg_exe: str) -> bool:
         "--ffmpeg-location", ffmpeg_exe,
         "-o", out_file,
         "--no-playlist",
-        "--no-cookies",
+        *_yt_cookie_args(),
         "--quiet",
         "--no-warnings",
     ]
     try:
-        subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        if res.returncode != 0 and res.stderr:
+            print(f"[Dynamic BG] yt-dlp warning ({vid_id}): {res.stderr.strip()[:160]}")
         return os.path.exists(out_file) and os.path.getsize(out_file) > 100_000
     except Exception as e:
         print(f"[Dynamic BG] Download failed for {vid_id}: {e}")

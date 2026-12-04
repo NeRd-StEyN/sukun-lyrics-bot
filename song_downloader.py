@@ -33,21 +33,29 @@ OFFICIAL_LABELS = (
 )
 
 
-def _pick_best_youtube_url(yt_query: str, target_duration: float = None) -> tuple[str, str]:
-    """Returns (youtube_watch_url, chosen_id_and_title) prioritizing official labels."""
+def _yt_cookie_args() -> list[str]:
+    """Uses exported YouTube cookies file when provided (needed on CI datacenter IPs)."""
+    cookie_file = os.getenv("YT_COOKIES_FILE", "").strip()
+    if cookie_file and os.path.exists(cookie_file) and os.path.getsize(cookie_file) > 50:
+        return ["--cookies", cookie_file]
+    return ["--no-cookies"]
+
+
+def _pick_top_youtube_urls(yt_query: str, target_duration: float = None, limit: int = 3) -> list[tuple[str, str]]:
+    """Returns up to `limit` [(youtube_watch_url, vid_id)] prioritized by official label & duration."""
     cmd = [
         sys.executable, "-m", "yt_dlp",
         f"ytsearch8:{yt_query}",
         "--flat-playlist",
         "--print", "%(id)s\t%(duration)s\t%(uploader)s\t%(title)s",
-        "--no-cookies",
+        *_yt_cookie_args(),
         "--quiet",
         "--no-warnings",
     ]
     try:
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=50)
     except Exception:
-        return f"ytsearch1:{yt_query}", "fallback"
+        return [(f"ytsearch1:{yt_query}", "fallback")]
 
     candidates = []
     for line in res.stdout.splitlines():
@@ -67,7 +75,7 @@ def _pick_best_youtube_url(yt_query: str, target_duration: float = None) -> tupl
         candidates.append({"id": vid_id, "duration": dur, "uploader": uploader, "title": title})
 
     if not candidates:
-        return f"ytsearch1:{yt_query}", "fallback"
+        return [(f"ytsearch1:{yt_query}", "fallback")]
 
     def _score(c):
         title_l = c["title"].lower()
@@ -93,9 +101,14 @@ def _pick_best_youtube_url(yt_query: str, target_duration: float = None) -> tupl
                 s -= min(diff * 0.5, 60.0)
         return s
 
-    best = max(candidates, key=_score)
+    ranked = sorted(candidates, key=_score, reverse=True)[:limit]
+    best = ranked[0]
     print(f"[Downloader] Matched YT [{best['id']}] ({best['duration']:.0f}s, {best['uploader'][:22]}): {best['title'][:52]}")
-    return f"https://www.youtube.com/watch?v={best['id']}", best["id"]
+    return [(f"https://www.youtube.com/watch?v={c['id']}", c["id"]) for c in ranked]
+
+
+def _pick_best_youtube_url(yt_query: str, target_duration: float = None) -> tuple[str, str]:
+    return _pick_top_youtube_urls(yt_query, target_duration=target_duration, limit=1)[0]
 
 
 def download_song(
@@ -119,27 +132,40 @@ def download_song(
         print(f"[Downloader] ✓ Cached: {os.path.basename(cache_mp3)} ({size_mb:.1f} MB)")
         return cache_mp3
 
-    target_url, _ = _pick_best_youtube_url(yt_query, target_duration=target_duration)
+    candidate_urls = _pick_top_youtube_urls(yt_query, target_duration=target_duration, limit=3)
     output_template = os.path.join(output_dir, f"{safe_name}{dur_tag}_official.%(ext)s")
-
-    cmd = [
-        sys.executable, "-m", "yt_dlp",
-        target_url,
-        "--extract-audio",
-        "--audio-format", "mp3",
-        "--audio-quality", "192K",
-        "--output", output_template,
-        "--ffmpeg-location", ffmpeg_path,
-        "--no-playlist",
-        "--no-cookies",
-        "--no-warnings",
-        "--quiet",
-    ]
+    cookie_args = _yt_cookie_args()
+    last_stderr = ""
 
     print(f"[Downloader] Downloading official MP3: '{yt_query}'…")
-    result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
-    if result.returncode != 0:
-        print(f"[Downloader] yt-dlp error:\n{result.stderr}")
+    for target_url, vid_id in candidate_urls:
+        cmd = [
+            sys.executable, "-m", "yt_dlp",
+            target_url,
+            "--extract-audio",
+            "--audio-format", "mp3",
+            "--audio-quality", "192K",
+            "--output", output_template,
+            "--ffmpeg-location", ffmpeg_path,
+            "--no-playlist",
+            *cookie_args,
+            "--no-warnings",
+            "--quiet",
+        ]
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        if result.returncode == 0:
+            last_stderr = ""
+            break
+        last_stderr = result.stderr.strip()
+        if "confirm you" in last_stderr.lower() or "sign in" in last_stderr.lower():
+            break
+        print(f"[Downloader] Candidate {vid_id} failed, trying next…")
+    else:
+        print(f"[Downloader] yt-dlp error:\n{last_stderr}")
+        raise RuntimeError(f"Download failed for query: {yt_query}")
+
+    if not os.path.exists(cache_mp3) and last_stderr:
+        print(f"[Downloader] yt-dlp error:\n{last_stderr}")
         raise RuntimeError(f"Download failed for query: {yt_query}")
 
     if os.path.exists(cache_mp3):

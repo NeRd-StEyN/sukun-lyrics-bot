@@ -45,11 +45,24 @@ jobs:
             ~/.cache/huggingface
           key: ml-models-v1-${{ runner.os }}
 
+      - name: Load YouTube cookies secret (if set)
+        env:
+          YT_COOKIES: ${{ secrets.YT_COOKIES }}
+        run: |
+          if [ -n "$YT_COOKIES" ]; then
+            printf '%s\n' "$YT_COOKIES" > "${{ runner.temp }}/yt_cookies.txt"
+            echo "YT_COOKIES_FILE=${{ runner.temp }}/yt_cookies.txt" >> "$GITHUB_ENV"
+          fi
+
       - name: Generate & post 28s Lyric Reel
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           MAKE_WEBHOOK_URL: ${{ secrets.MAKE_WEBHOOK_URL }}
         run: python -u automate_lyric_reels.py
+
+      - name: Cleanup temporary cookies
+        if: always()
+        run: rm -f "${{ runner.temp }}/yt_cookies.txt"
 
       - name: Persist song/art/BG history
         if: always()
