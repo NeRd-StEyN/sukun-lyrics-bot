@@ -131,6 +131,7 @@ def _download_by_id(vid_id: str, out_file: str, ffmpeg_exe: str) -> bool:
         "--ffmpeg-location", ffmpeg_exe,
         "-o", out_file,
         "--no-playlist",
+        "--remote-components", "ejs:github",
         *_yt_cookie_args(),
         "--quiet",
         "--no-warnings",
