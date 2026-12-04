@@ -52,6 +52,9 @@ MOOD_SEARCH_TERMS = {
 BANNED_TITLE_WORDS = (
     "lyric", "lyrics", "whatsapp", "status", "full song", "audio", "karaoke", "ringtone",
     "tutorial", "how to", "review", "unboxing", "podcast", "reaction", "vlog", "pots", "gravel",
+    "news", "breaking", "gaza", "ukraine", "russia", "israel", "palestine", "war", "conflict",
+    "destruction", "attack", "military", "explosion", "killed", "protest", "police", "disaster",
+    "earthquake", "flood", "bbc", "cnn", "reuters", "al jazeera", "wion", "ndtv", "fox news",
 )
 
 

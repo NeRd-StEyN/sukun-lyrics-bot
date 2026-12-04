@@ -36,20 +36,69 @@ REEL_DURATION    = 28.0
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
 
+def _verify_direct_mp4(url: str) -> bool:
+    """Confirms URL returns raw video/mp4 bytes (no HTML interstitials) for Instagram Graph API."""
+    try:
+        r = requests.get(
+            url,
+            headers={"User-Agent": "facebookexternalhit/1.1"},
+            stream=True,
+            timeout=15,
+            allow_redirects=True,
+        )
+        ct = r.headers.get("Content-Type", "").lower()
+        chunk = next(r.iter_content(64), b"")
+        r.close()
+        return r.status_code == 200 and ("video" in ct or b"ftyp" in chunk)
+    except Exception:
+        return False
+
+
+def upload_to_cloudinary(file_path: str, cloud_name: str, upload_preset: str) -> str:
+    print("\n[Upload] Uploading video to Cloudinary CDN…")
+    url = f"https://api.cloudinary.com/v1_1/{cloud_name}/video/upload"
+    with open(file_path, "rb") as f:
+        res = requests.post(
+            url,
+            data={"upload_preset": upload_preset},
+            files={"file": (os.path.basename(file_path), f, "video/mp4")},
+            timeout=180,
+        )
+    if res.status_code == 200:
+        sec_url = res.json().get("secure_url", "").strip()
+        if sec_url.startswith("http"):
+            print(f"[Upload] ✓ Cloudinary CDN URL: {sec_url}")
+            return sec_url
+    raise RuntimeError(f"Cloudinary upload failed: {res.status_code} — {res.text[:220]}")
+
+
 def upload_to_catbox(file_path: str) -> str:
+    """Uploads rendered MP4 via Cloudinary (recommended for GitHub Actions) or catbox.moe."""
+    cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
+    upload_preset = os.getenv("CLOUDINARY_UPLOAD_PRESET", "").strip()
+    if cloud_name and upload_preset:
+        url = upload_to_cloudinary(file_path, cloud_name, upload_preset)
+        if _verify_direct_mp4(url):
+            return url
+        raise RuntimeError(f"Cloudinary URL did not serve direct video/mp4: {url}")
+
     print("\n[Upload] Uploading video to catbox.moe…")
     with open(file_path, "rb") as f:
         res = requests.post(
             "https://catbox.moe/user/api.php",
             data={"reqtype": "fileupload"},
-            files={"fileToUpload": f},
+            files={"fileToUpload": (os.path.basename(file_path), f, "video/mp4")},
             timeout=120,
         )
-    if res.status_code == 200 and res.text.startswith("http"):
+    if res.status_code == 200 and res.text.strip().startswith("http"):
         url = res.text.strip()
-        print(f"[Upload] ✓ Public URL: {url}")
-        return url
-    raise RuntimeError(f"catbox.moe upload failed: {res.status_code} — {res.text[:200]}")
+        if _verify_direct_mp4(url):
+            print(f"[Upload] ✓ Public URL: {url}")
+            return url
+    raise RuntimeError(
+        f"catbox.moe upload failed ({res.status_code}: {res.text[:140]}). "
+        "On GitHub Actions IPs, set CLOUDINARY_CLOUD_NAME and CLOUDINARY_UPLOAD_PRESET secrets."
+    )
 
 
 def post_to_instagram(public_video_url: str, caption: str):
