@@ -170,8 +170,8 @@ def _draw_hud_overlay(
 def compose_studio_reel(
     bg_video_path: str,
     audio_path: str,
-    timed_words: list,          # [{word, start, end, is_line_end}] — rebased from 0
-    start_sec: float,           # audio seek offset (chorus start)
+    timed_words: list = None,   # [{word, start, end, is_line_end}] — optional when show_lyrics=True
+    start_sec: float = 0.0,     # audio seek offset (chorus start)
     total_sec: float = 28.0,
     start_rgb: list = None,
     end_rgb: list = None,
@@ -180,8 +180,11 @@ def compose_studio_reel(
     vocal_env: list = None,     # 30fps normalized vocal intensity
     song_title: str = "",
     artist: str = "",
+    show_lyrics: bool = False,
+    white_flash: bool = False,
 ) -> str:
 
+    timed_words = timed_words or []
     start_rgb = start_rgb or [22, 32, 95]
     end_rgb   = end_rgb   or [155, 28, 68]
 
@@ -323,32 +326,32 @@ def compose_studio_reel(
             fi_in_word  = 0
             frames_left = 99
             is_line_end = False
-            if w_ptr < num_words and timed_words[w_ptr]["start"] <= t_sec <= timed_words[w_ptr]["end"]:
+            if show_lyrics and w_ptr < num_words and timed_words[w_ptr]["start"] <= t_sec <= timed_words[w_ptr]["end"]:
                 active_word = _only_latin(timed_words[w_ptr]["word"])
                 fi_in_word  = int((t_sec - timed_words[w_ptr]["start"]) * FPS)
                 frames_left = max(0, int((timed_words[w_ptr]["end"] - t_sec) * FPS))
                 is_line_end = bool(timed_words[w_ptr].get("is_line_end", False))
 
-            # Beat flash + subtle chromatic split on real drum drops / scene drop / word entry
-            if beat_hit or (f_idx == half_frame):
-                last_flash_frame = f_idx
-                alpha = 0.30 if f_idx == half_frame else min(0.28, 0.14 + (beat_val - prev_avg) * 0.45)
-                np.multiply(rgb_arr, 1.0 - alpha, out=rgb_f, casting="unsafe")
-                rgb_f += 255.0 * alpha
-                np.clip(rgb_f, 0, 255, out=rgb_f)
-                np.copyto(rgb_arr, rgb_f, casting="unsafe")
-                # Subtle 4px R/B prism shift in-place
-                rgb_arr[:, 4:, 0] = rgb_arr[:, :-4, 0]
-                rgb_arr[:, :-4, 2] = rgb_arr[:, 4:, 2]
-            elif active_word and fi_in_word == 0:
-                np.multiply(rgb_arr, 0.78, out=rgb_f, casting="unsafe")
-                rgb_f += 255.0 * 0.22
-                np.clip(rgb_f, 0, 255, out=rgb_f)
-                np.copyto(rgb_arr, rgb_f, casting="unsafe")
+            # Optional white beat flash & chromatic split (disabled when white_flash=False)
+            if white_flash:
+                if beat_hit or (f_idx == half_frame):
+                    last_flash_frame = f_idx
+                    alpha = 0.30 if f_idx == half_frame else min(0.28, 0.14 + (beat_val - prev_avg) * 0.45)
+                    np.multiply(rgb_arr, 1.0 - alpha, out=rgb_f, casting="unsafe")
+                    rgb_f += 255.0 * alpha
+                    np.clip(rgb_f, 0, 255, out=rgb_f)
+                    np.copyto(rgb_arr, rgb_f, casting="unsafe")
+                    rgb_arr[:, 4:, 0] = rgb_arr[:, :-4, 0]
+                    rgb_arr[:, :-4, 2] = rgb_arr[:, 4:, 2]
+                elif active_word and fi_in_word == 0:
+                    np.multiply(rgb_arr, 0.78, out=rgb_f, casting="unsafe")
+                    rgb_f += 255.0 * 0.22
+                    np.clip(rgb_f, 0, 255, out=rgb_f)
+                    np.copyto(rgb_arr, rgb_f, casting="unsafe")
 
             frame_img = Image.fromarray(rgb_arr, mode="RGB")
 
-            if active_word:
+            if show_lyrics and active_word:
                 spring_t   = min(1.0, fi_in_word / 7.0)
                 voc_pulse  = 1.0 + 0.04 * max(0.0, voc_val - 0.50)
                 scale      = spring_ease(spring_t) * voc_pulse
@@ -361,8 +364,11 @@ def compose_studio_reel(
                 _draw_tight_word(text_mask, word_lower, font, font_size)
                 frame_img = ImageChops.difference(frame_img, text_mask)
 
-            # Pixel-mosaic dissolve at line endings & mid-reel cut (PDF Page 4 faithful)
-            if (is_line_end and active_word and frames_left <= 3) or abs(f_idx - half_frame) <= 1:
+            # Pixel-mosaic dissolve at line endings & mid-reel cut when enabled
+            if show_lyrics and is_line_end and active_word and frames_left <= 3:
+                small = frame_img.resize((WIDTH // 18, HEIGHT // 18), resample=Image.Resampling.NEAREST)
+                frame_img = small.resize((WIDTH, HEIGHT), resample=Image.Resampling.NEAREST)
+            elif abs(f_idx - half_frame) <= 1 and white_flash:
                 small = frame_img.resize((WIDTH // 18, HEIGHT // 18), resample=Image.Resampling.NEAREST)
                 frame_img = small.resize((WIDTH, HEIGHT), resample=Image.Resampling.NEAREST)
 
