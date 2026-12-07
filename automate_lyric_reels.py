@@ -32,7 +32,7 @@ from auto_bg_manager    import fetch_dynamic_bg_clip
 from perfect_vocal_sync import extract_vocal_word_timings
 from studio_composer    import compose_studio_reel
 
-MAKE_WEBHOOK_URL = os.getenv("MAKE_WEBHOOK_URL") or "https://hook.eu1.make.com/5z1u5tdou8bdeopqe5craj90quzn6vxa"
+MAKE_WEBHOOK_URL = os.getenv("MAKE_WEBHOOK_URL") or "https://hook.eu1.make.com/yqhf6mg4ddetqk5altuoraocg4r6esth"
 DOWNLOAD_DIR     = os.path.join(os.path.dirname(__file__), "downloads")
 REEL_DURATION    = 28.0
 
