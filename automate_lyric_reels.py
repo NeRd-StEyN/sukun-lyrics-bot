@@ -126,11 +126,7 @@ def run():
     lrc_lines, lrc_dur = [], None
 
     for attempt in range(1, 4):
-        cand = pick_random_song(exclude_title=last)
-        for _ in range(10):
-            if cand["title"] not in tried_titles:
-                break
-            cand = pick_random_song(exclude_title=cand["title"])
+        cand = pick_random_song(exclude_title=last, exclude_titles=tried_titles)
         tried_titles.add(cand["title"])
         last = cand["title"]
 
