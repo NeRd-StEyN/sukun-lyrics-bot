@@ -1,18 +1,19 @@
 {
   "used_video_ids": [
-    "izwYrXKGIRY",
-    "Pl1jiFgot5o",
-    "OckPduwD_o8",
-    "szCb8fgjsrI",
-    "ymWC8YTPLQ4",
-    "uuGEChQnNeo",
     "XgOov36UzjQ",
-    "UzKHNqQHGG0",
-    "whbp3k5WRhI",
-    "Oto5RKrsCzs",
-    "4dMF-6Auc6o",
     "FnkJ5ox5BsU",
-    "CLk7A7HXhYQ"
+    "szCb8fgjsrI",
+    "Pl1jiFgot5o",
+    "ymWC8YTPLQ4",
+    "UzKHNqQHGG0",
+    "CLk7A7HXhYQ",
+    "Oto5RKrsCzs",
+    "whbp3k5WRhI",
+    "izwYrXKGIRY",
+    "uuGEChQnNeo",
+    "OckPduwD_o8",
+    "4dMF-6Auc6o",
+    "mixkit_6782"
   ],
   "used_queries": [
     "Cinematic desert dunes sunrise time-lapse broll",
@@ -26,6 +27,7 @@
     "snow falling dark streetlamp winter night quiet footage",
     "train window passing green hills golden hour aesthetic",
     "cyberpunk street neon signs glowing night vertical",
-    "cinematic coastal cliff dusk ocean waves slow motion"
+    "cinematic coastal cliff dusk ocean waves slow motion",
+    "mixkit:rain"
   ]
 }
