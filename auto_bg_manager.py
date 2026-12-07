@@ -95,6 +95,11 @@ def _yt_cookie_args() -> list[str]:
     return ["--no-cookies"]
 
 
+def _yt_extra_args() -> list[str]:
+    proxy = os.getenv("YT_PROXY", "").strip()
+    return ["--proxy", proxy] if proxy else []
+
+
 def _search_candidates(query: str, max_results: int = 10) -> list:
     """Fast flat metadata scan via yt-dlp without downloading videos."""
     cmd = [
@@ -127,26 +132,36 @@ def _search_candidates(query: str, max_results: int = 10) -> list:
 
 def _download_by_id(vid_id: str, out_file: str, ffmpeg_exe: str) -> bool:
     url = f"https://www.youtube.com/watch?v={vid_id}"
-    cmd = [
-        sys.executable, "-m", "yt_dlp",
-        url,
-        "-f", "bestvideo[height<=1080][ext=mp4]/best[height<=1080][ext=mp4]/best[ext=mp4]/best",
-        "--ffmpeg-location", ffmpeg_exe,
-        "-o", out_file,
-        "--no-playlist",
-        "--remote-components", "ejs:github",
-        *_yt_cookie_args(),
-        "--quiet",
-        "--no-warnings",
+    cookie_args = _yt_cookie_args()
+    extra_args = _yt_extra_args()
+    client_strategies = [
+        ("default+cookies", [*cookie_args, "--remote-components", "ejs:github"]),
+        ("android_vr", ["--extractor-args", "youtube:player_client=android_vr", "--no-cookies"]),
+        ("ios", ["--extractor-args", "youtube:player_client=ios", "--no-cookies"]),
+        ("tv+web+cookies", ["--extractor-args", "youtube:player_client=tv,web", *cookie_args, "--remote-components", "ejs:github"]),
     ]
-    try:
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
-        if res.returncode != 0 and res.stderr:
-            print(f"[Dynamic BG] yt-dlp warning ({vid_id}): {res.stderr.strip()[:160]}")
-        return os.path.exists(out_file) and os.path.getsize(out_file) > 100_000
-    except Exception as e:
-        print(f"[Dynamic BG] Download failed for {vid_id}: {e}")
-        return False
+    for strat_name, strat_args in client_strategies:
+        cmd = [
+            sys.executable, "-m", "yt_dlp",
+            url,
+            "-f", "bestvideo[height<=1080][ext=mp4]/best[height<=1080][ext=mp4]/best[ext=mp4]/best",
+            "--ffmpeg-location", ffmpeg_exe,
+            "-o", out_file,
+            "--no-playlist",
+            *extra_args,
+            *strat_args,
+            "--quiet",
+            "--no-warnings",
+        ]
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+            if os.path.exists(out_file) and os.path.getsize(out_file) > 100_000:
+                return True
+            if res.returncode != 0 and res.stderr:
+                print(f"[Dynamic BG] {vid_id} ({strat_name}) warning: {res.stderr.strip()[:140]}")
+        except Exception as e:
+            print(f"[Dynamic BG] {vid_id} ({strat_name}) failed: {e}")
+    return False
 
 
 def fetch_dynamic_bg_clip(

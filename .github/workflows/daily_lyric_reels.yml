@@ -55,8 +55,11 @@ jobs:
           YT_COOKIES: ${{ secrets.YT_COOKIES }}
         run: |
           if [ -n "$YT_COOKIES" ]; then
-            printf '%s\n' "$YT_COOKIES" > "${{ runner.temp }}/yt_cookies.txt"
+            printf '%s\n' "$YT_COOKIES" | tr -d '\r' > "${{ runner.temp }}/yt_cookies.txt"
             echo "YT_COOKIES_FILE=${{ runner.temp }}/yt_cookies.txt" >> "$GITHUB_ENV"
+            echo "Loaded YT cookies ($(wc -l < "${{ runner.temp }}/yt_cookies.txt") lines, $(wc -c < "${{ runner.temp }}/yt_cookies.txt") bytes)"
+          else
+            echo "::warning::YT_COOKIES secret is empty"
           fi
 
       - name: Generate & post 28s Lyric Reel
@@ -65,6 +68,7 @@ jobs:
           MAKE_WEBHOOK_URL: ${{ secrets.MAKE_WEBHOOK_URL }}
           CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
           CLOUDINARY_UPLOAD_PRESET: ${{ secrets.CLOUDINARY_UPLOAD_PRESET }}
+          YT_PROXY: ${{ secrets.YT_PROXY }}
         run: python -u automate_lyric_reels.py
 
       - name: Cleanup temporary cookies

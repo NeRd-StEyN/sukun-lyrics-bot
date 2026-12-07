@@ -33,12 +33,27 @@ OFFICIAL_LABELS = (
 )
 
 
+_COOKIE_LOGGED = False
+
+
 def _yt_cookie_args() -> list[str]:
     """Uses exported YouTube cookies file when provided (needed on CI datacenter IPs)."""
+    global _COOKIE_LOGGED
     cookie_file = os.getenv("YT_COOKIES_FILE", "").strip()
     if cookie_file and os.path.exists(cookie_file) and os.path.getsize(cookie_file) > 50:
+        if not _COOKIE_LOGGED:
+            print(f"[Downloader] Using YT_COOKIES_FILE ({os.path.getsize(cookie_file)} bytes)")
+            _COOKIE_LOGGED = True
         return ["--cookies", cookie_file]
+    if not _COOKIE_LOGGED:
+        print("[Downloader] No YT_COOKIES_FILE found — using --no-cookies")
+        _COOKIE_LOGGED = True
     return ["--no-cookies"]
+
+
+def _yt_extra_args() -> list[str]:
+    proxy = os.getenv("YT_PROXY", "").strip()
+    return ["--proxy", proxy] if proxy else []
 
 
 def _pick_top_youtube_urls(yt_query: str, target_duration: float = None, limit: int = 3) -> list[tuple[str, str]]:
@@ -135,34 +150,44 @@ def download_song(
     candidate_urls = _pick_top_youtube_urls(yt_query, target_duration=target_duration, limit=3)
     output_template = os.path.join(output_dir, f"{safe_name}{dur_tag}_official.%(ext)s")
     cookie_args = _yt_cookie_args()
+    extra_args = _yt_extra_args()
+    client_strategies = [
+        ("default+cookies", [*cookie_args, "--remote-components", "ejs:github"]),
+        ("android_vr", ["--extractor-args", "youtube:player_client=android_vr", "--no-cookies"]),
+        ("ios", ["--extractor-args", "youtube:player_client=ios", "--no-cookies"]),
+        ("tv+web+cookies", ["--extractor-args", "youtube:player_client=tv,web", *cookie_args, "--remote-components", "ejs:github"]),
+    ]
     last_stderr = ""
+    downloaded = False
 
     print(f"[Downloader] Downloading official MP3: '{yt_query}'…")
     for target_url, vid_id in candidate_urls:
-        cmd = [
-            sys.executable, "-m", "yt_dlp",
-            target_url,
-            "-f", "bestaudio/best",
-            "--extract-audio",
-            "--audio-format", "mp3",
-            "--audio-quality", "192K",
-            "--output", output_template,
-            "--ffmpeg-location", ffmpeg_path,
-            "--no-playlist",
-            "--remote-components", "ejs:github",
-            *cookie_args,
-            "--no-warnings",
-            "--quiet",
-        ]
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
-        if result.returncode == 0:
-            last_stderr = ""
+        for strat_name, strat_args in client_strategies:
+            cmd = [
+                sys.executable, "-m", "yt_dlp",
+                target_url,
+                "-f", "bestaudio/best",
+                "--extract-audio",
+                "--audio-format", "mp3",
+                "--audio-quality", "192K",
+                "--output", output_template,
+                "--ffmpeg-location", ffmpeg_path,
+                "--no-playlist",
+                *extra_args,
+                *strat_args,
+                "--no-warnings",
+                "--quiet",
+            ]
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            if result.returncode == 0:
+                last_stderr = ""
+                downloaded = True
+                break
+            last_stderr = result.stderr.strip()
+            print(f"[Downloader] {vid_id} ({strat_name}) failed, trying next…")
+        if downloaded:
             break
-        last_stderr = result.stderr.strip()
-        if "confirm you" in last_stderr.lower() or "sign in" in last_stderr.lower():
-            break
-        print(f"[Downloader] Candidate {vid_id} failed, trying next…")
-    else:
+    if not downloaded:
         print(f"[Downloader] yt-dlp error:\n{last_stderr}")
         raise RuntimeError(f"Download failed for query: {yt_query}")
 
