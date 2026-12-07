@@ -70,6 +70,8 @@ audio_path = download_song(
     song["yt_query"],
     output_dir=DOWNLOAD_DIR,
     target_duration=lrc_dur,
+    song_title=song["title"],
+    artist=song.get("artist", ""),
 )
 
 # ── 4. Gemini Smart Art Direction ─────────────────────────────────────────────

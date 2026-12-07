@@ -59,7 +59,7 @@ jobs:
             echo "YT_COOKIES_FILE=${{ runner.temp }}/yt_cookies.txt" >> "$GITHUB_ENV"
             echo "Loaded YT cookies ($(wc -l < "${{ runner.temp }}/yt_cookies.txt") lines, $(wc -c < "${{ runner.temp }}/yt_cookies.txt") bytes)"
           else
-            echo "::warning::YT_COOKIES secret is empty"
+            echo "YT_COOKIES not set (primary studio/stock sources require no cookies)"
           fi
 
       - name: Generate & post 28s Lyric Reel

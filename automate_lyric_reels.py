@@ -119,25 +119,44 @@ def run():
     print("  🎵 LYRIC REEL AUTOMATION — 28s Main Hook + Real Hinglish")
     print("=" * 65 + "\n")
 
-    # ── 1. Pick fresh song ────────────────────────────────────────────────────
+    # ── 1-3. Pick fresh song, fetch lyrics & studio audio (self-healing retry) ──
     last = get_last_used_song()
-    song = pick_random_song(exclude_title=last)
-    print(f"[1/7] Song: {song['title']} — {song.get('artist', '')} ({song.get('genre', '')})")
+    tried_titles = {last} if last else set()
+    song = lrc_track = audio_path = None
+    lrc_lines, lrc_dur = [], None
 
-    # ── 2. Fetch LRCLIB synced lyrics + master duration ───────────────────────
-    print("\n[2/7] Fetching LRCLIB synced lyrics…")
-    lrc_track = fetch_synced_track(song["title"], song.get("artist", ""))
-    lrc_lines = lrc_track.get("lines", [])
-    lrc_dur   = lrc_track.get("duration")
-    print(f"      LRC lines: {len(lrc_lines)} | Master dur: {lrc_dur or 'unknown'}s")
+    for attempt in range(1, 4):
+        cand = pick_random_song(exclude_title=last)
+        for _ in range(10):
+            if cand["title"] not in tried_titles:
+                break
+            cand = pick_random_song(exclude_title=cand["title"])
+        tried_titles.add(cand["title"])
+        last = cand["title"]
 
-    # ── 3. Download duration-matched audio ────────────────────────────────────
-    print("\n[3/7] Fetching audio (duration-matched)…")
-    audio_path = download_song(
-        song["yt_query"],
-        output_dir=DOWNLOAD_DIR,
-        target_duration=lrc_dur,
-    )
+        print(f"[1/7] Song (try {attempt}/3): {cand['title']} — {cand.get('artist', '')} ({cand.get('genre', '')})")
+        print("\n[2/7] Fetching LRCLIB synced lyrics…")
+        lrc_track = fetch_synced_track(cand["title"], cand.get("artist", ""))
+        lrc_lines = lrc_track.get("lines", [])
+        lrc_dur   = lrc_track.get("duration")
+        print(f"      LRC lines: {len(lrc_lines)} | Master dur: {lrc_dur or 'unknown'}s")
+
+        print("\n[3/7] Fetching audio (duration-matched)…")
+        try:
+            audio_path = download_song(
+                cand["yt_query"],
+                output_dir=DOWNLOAD_DIR,
+                target_duration=lrc_dur,
+                song_title=cand["title"],
+                artist=cand.get("artist", ""),
+            )
+            song = cand
+            break
+        except Exception as err:
+            print(f"[3/7] ⚠ Audio failed for '{cand['title']}': {err}")
+
+    if not song or not audio_path:
+        raise RuntimeError("Could not download audio after 3 song attempts.")
 
     # ── 4. Gemini Smart Art Direction ─────────────────────────────────────────
     print("\n[4/7] Gemini Smart Art Direction…")

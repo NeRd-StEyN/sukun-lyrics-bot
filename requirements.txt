@@ -7,3 +7,4 @@ imageio-ffmpeg>=0.5.1
 yt-dlp[default]>=2026.10.0
 faster-whisper>=1.1.0
 onnxruntime>=1.18.0
+pycryptodome>=3.20.0
