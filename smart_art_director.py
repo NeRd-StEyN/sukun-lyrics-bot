@@ -96,9 +96,17 @@ def analyze_song_aesthetic(song_title: str, artist: str = "", genre: str = "") -
         )
     )
     fallback_palette = random.choice(PALETTE_BY_MOOD.get(default_mood, PALETTE_BY_MOOD["romantic"]))
+    fallback_hooks = [
+        "some melodies carry memories words never could.",
+        "2:14 am and this part still hits different.",
+        "for the late night drives with nowhere to go.",
+        "when a 28 second song feels like an entire chapter.",
+        "silent rooms, loud feelings, and this track.",
+    ]
     fallback = {
         "mood": default_mood,
         "visual_theme": suggested_world,
+        "pov_hook": random.choice(fallback_hooks),
         "bg_search_query": f"{suggested_world} no copyright b roll",
         "bg_search_queries": [
             f"{suggested_world} no copyright footage",
@@ -130,6 +138,7 @@ def analyze_song_aesthetic(song_title: str, artist: str = "", genre: str = "") -
         "{\n"
         '  "mood": "sad" | "romantic" | "energetic" | "nostalgic",\n'
         '  "visual_theme": "3-5 word scene name",\n'
+        '  "pov_hook": "7-11 word delicate lowercase English/Hinglish relatable POV line (no emojis, ASCII only, e.g. \'2:14 am and this part still hits different.\')",\n'
         '  "bg_search_query": "6-8 word YouTube search for clean aesthetic stock/b-roll footage WITHOUT lyrics or text overlays",\n'
         '  "bg_search_queries": ["query 1", "query 2", "query 3 (distinct natural/urban scene)"],\n'
         '  "start_rgb": [r, g, b],\n'
@@ -167,6 +176,12 @@ def analyze_song_aesthetic(song_title: str, artist: str = "", genre: str = "") -
                 data[key] = fallback[key]
         if max(data["end_rgb"]) < 120:
             data["end_rgb"] = fallback["end_rgb"]
+
+        if not data.get("pov_hook"):
+            data["pov_hook"] = fallback["pov_hook"]
+        else:
+            clean_pov = "".join(c for c in str(data["pov_hook"]).lower() if 32 <= ord(c) < 127).strip()
+            data["pov_hook"] = clean_pov[:72] or fallback["pov_hook"]
 
         queries = data.get("bg_search_queries") or []
         primary = data.get("bg_search_query", "")

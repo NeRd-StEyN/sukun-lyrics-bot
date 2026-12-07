@@ -144,6 +144,7 @@ def run():
     end_rgb    = art.get("end_rgb",    [155, 28, 68])
     ai_query   = art.get("bg_search_query", "")
     ai_queries = art.get("bg_search_queries", [])
+    pov_hook   = art.get("pov_hook", "")
     caption    = art.get("caption", f"🎵 {song['title']} — {song.get('artist', '')}")
 
     # ── 5. Fetch unused mood-matched BG video ─────────────────────────────────
@@ -158,18 +159,19 @@ def run():
         print("[5/7] ❌ No BG video available. Aborting.")
         return
 
-    # ── 6. LRCLIB + Gemini chorus + vocal-energy Hinglish subtitles ───────────
-    print("\n[6/7] Aligning real Hinglish lyrics to vocal energy…")
+    # ── 6. Fast chorus hook locator + audio envelopes ─────────────────────────
+    print("\n[6/7] Locating iconic 28s chorus & audio envelopes…")
     sync         = extract_vocal_word_timings(
-        audio_path = audio_path,
-        song_title = song["title"],
-        artist     = song.get("artist", ""),
-        lrc_track  = lrc_track,
-        window_sec = REEL_DURATION,
+        audio_path  = audio_path,
+        song_title  = song["title"],
+        artist      = song.get("artist", ""),
+        lrc_track   = lrc_track,
+        window_sec  = REEL_DURATION,
+        align_words = False,
     )
     chorus_start = sync["chorus_start"]
     timed_words  = sync["words"]
-    print(f"      ✓ {len(timed_words)} Hinglish words synced across {REEL_DURATION:.0f}s chorus")
+    print(f"      ✓ Chorus window @ {chorus_start}s")
 
     # ── 7. Render studio reel to temp file, upload & delete ───────────────────
     print("\n[7/7] Compositing studio reel…")
@@ -189,6 +191,7 @@ def run():
             vocal_env     = sync.get("vocal_env"),
             song_title    = song["title"],
             artist        = song.get("artist", ""),
+            pov_hook      = pov_hook,
         )
 
         if not os.path.exists(out):

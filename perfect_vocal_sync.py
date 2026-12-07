@@ -630,6 +630,7 @@ def extract_vocal_word_timings(
     artist: str = "",
     lrc_track: dict = None,
     window_sec: float = 28.0,
+    align_words: bool = True,
 ) -> dict:
     """
     Returns:
@@ -641,6 +642,8 @@ def extract_vocal_word_timings(
         "beat_env":     [float, ...] (30fps),
         "vocal_hit_ratio": float,
     }
+    When align_words=False, skips heavy 32s MDX-Net separation & word DP alignment
+    and extracts fast 30fps chorus beat/vocal envelopes directly from the hook slice.
     """
     audio_dur = _load_audio_duration(audio_path)
 
@@ -664,6 +667,35 @@ def extract_vocal_word_timings(
             actual_start = _locate_chorus_in_audio(
                 audio_path, ref_words, lrc_guess, lrc_dur, audio_dur, window_sec
             )
+
+            if not align_words:
+                chorus_start = max(0.0, round(min(actual_start, max(0.0, audio_dur - window_sec)), 2))
+                ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+                slice_wav = os.path.splitext(audio_path)[0][:40] + f"_env_{int(chorus_start)}.wav"
+                subprocess.run(
+                    [
+                        ffmpeg_exe, "-y",
+                        "-ss", f"{chorus_start:.2f}", "-t", f"{window_sec + 1.0:.2f}",
+                        "-i", audio_path, "-ar", "16000", "-ac", "1", slice_wav,
+                    ],
+                    capture_output=True,
+                )
+                try:
+                    vocal_env, beat_env = _extract_30fps_envelopes(slice_wav, slice_wav, 0.0, window_sec)
+                finally:
+                    try:
+                        os.remove(slice_wav)
+                    except OSError:
+                        pass
+                print(f"[Vocal Sync] ✓ Fast chorus hook @ {chorus_start}s (30fps visualizer envelopes ready)")
+                return {
+                    "chorus_start": chorus_start,
+                    "duration": window_sec,
+                    "words": [],
+                    "vocal_env": vocal_env,
+                    "beat_env": beat_env,
+                    "vocal_hit_ratio": 1.0,
+                }
             slice_start = max(0.0, round(actual_start - 1.5, 2))
             slice_dur = min(audio_dur - slice_start, window_sec + 4.5)
             if slice_dur < window_sec:

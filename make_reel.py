@@ -80,9 +80,11 @@ start_rgb  = art.get("start_rgb",  [22, 32, 95])
 end_rgb    = art.get("end_rgb",    [155, 28, 68])
 ai_query   = art.get("bg_search_query", "")
 ai_queries = art.get("bg_search_queries", [])
+pov_hook   = art.get("pov_hook", "")
 caption    = art.get("caption", f"🎵 {song['title']} — {song.get('artist', '')}")
 print(f"          Scene   : {art.get('visual_theme', ai_query)}")
 print(f"          Mood    : {mood}")
+print(f"          POV     : {pov_hook}")
 print(f"          Duotone : {start_rgb} -> {end_rgb}")
 
 # ── 5. Fetch unused mood-matched BG video ─────────────────────────────────────
@@ -97,21 +99,19 @@ if not bg_path:
     print("      ⚠  No BG video found — aborting!")
     sys.exit(1)
 
-# ── 6. LRCLIB + Gemini chorus + vocal-energy word alignment ───────────────────
-print("\n[6/7] 🎙️  Aligning real Hinglish lyrics to vocal energy…")
+# ── 6. LRCLIB + Gemini chorus locator + audio visualizer envelopes ────────────
+print("\n[6/7] 🎙️  Locating iconic 28s chorus & audio envelopes…")
 sync         = extract_vocal_word_timings(
-    audio_path = audio_path,
-    song_title = song["title"],
-    artist     = song.get("artist", ""),
-    lrc_track  = lrc_track,
-    window_sec = REEL_DURATION,
+    audio_path  = audio_path,
+    song_title  = song["title"],
+    artist      = song.get("artist", ""),
+    lrc_track   = lrc_track,
+    window_sec  = REEL_DURATION,
+    align_words = False,
 )
 chorus_start = sync["chorus_start"]
 timed_words  = sync["words"]
-print(f"      ✓  Window @ {chorus_start}s — {len(timed_words)} Hinglish words synced")
-if timed_words:
-    preview = " ".join(w["word"] for w in timed_words[:10])
-    print(f"      ✓  Preview: {preview}…")
+print(f"      ✓  Chorus window @ {chorus_start}s")
 
 # ── 7. Render studio reel ─────────────────────────────────────────────────────
 print("\n[7/7] 🖥️   Compositing studio reel…")
@@ -132,6 +132,7 @@ compose_studio_reel(
     vocal_env     = sync.get("vocal_env"),
     song_title    = song["title"],
     artist        = song.get("artist", ""),
+    pov_hook      = pov_hook,
 )
 
 elapsed = time.time() - t0

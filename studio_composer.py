@@ -1,14 +1,15 @@
 """
-Studio Video Composer — High-Retention Piped Engine
-===================================================
-Upgrades over v1:
-- Shadow-crushed high-contrast duotone grading + S-curve halfway mood switch
-- True instrumental beat-reactive flash + micro chromatic prism split on drops
-- Tight negative-tracking Poppins ExtraBold + vocal-intensity breath scale
-- Pixel-mosaic dissolve between lyric lines (matching PDF Page 4)
-- Mid-reel scene cut at 50% duration to reset viewer attention
-- Subtle top song pill + bottom micro-equalizer & progress bar (IG-safe zone)
-- Radial spotlight vignette + monochrome 35mm film grain via fast NumPy + FFmpeg pipe
+Studio Video Composer — Cinematic Aesthetic Music Engine
+========================================================
+Features:
+- True 3-stop split-tone grading (deep mood shadows -> luminous accent highlights)
+  with smooth S-curve halfway palette shift
+- Gentle Ken Burns slow drift (1.00x -> 1.065x) + smooth 0.35s cross-dissolve cuts
+- Smooth audio fade-in (0.6s) / fade-out (1.2s) + video fade-in/out for clean loops
+- Delicate 1-line aesthetic POV mood hook + top track pill + @sukun.lyrics watermark
+- Soft bass-breathing halo aura + 7-bar audio visualizer + progress bar & timecode
+- Optional lyric subtitles (show_lyrics=False) & beat flashes (white_flash=False)
+- Radial spotlight vignette + monochrome 35mm film grain with preallocated buffers
 """
 
 import math
@@ -16,6 +17,7 @@ import os
 import random
 import subprocess
 import tempfile
+import textwrap
 import numpy as np
 import imageio_ffmpeg
 from PIL import Image, ImageChops, ImageDraw
@@ -25,12 +27,12 @@ WIDTH  = 1080
 HEIGHT = 1920
 FPS    = 30
 
-# Precompute radial vignette mask once (~1.5x center brightness gradient to dark moody edges)
+# Radial vignette mask (keeps center luminous while framing edges cinematically)
 _yy, _xx = np.ogrid[:HEIGHT, :WIDTH]
 _nx = (_xx - WIDTH * 0.5) / (WIDTH * 0.5)
 _ny = (_yy - HEIGHT * 0.5) / (HEIGHT * 0.5)
-_r2 = np.clip(_nx * _nx * 0.75 + _ny * _ny * 0.55, 0.0, 1.4)
-_VIGNETTE = np.clip(1.08 - 0.52 * _r2, 0.38, 1.08).astype(np.float32)[:, :, None]
+_r2 = np.clip(_nx * _nx * 0.72 + _ny * _ny * 0.50, 0.0, 1.4)
+_VIGNETTE = np.clip(1.10 - 0.45 * _r2, 0.46, 1.10).astype(np.float32)[:, :, None]
 
 
 def spring_ease(t: float) -> float:
@@ -44,7 +46,7 @@ def spring_ease(t: float) -> float:
 
 def apply_cinema_grain(
     arr_rgb: np.ndarray,
-    intensity: int = 8,
+    intensity: int = 7,
     scratch_i16: np.ndarray = None,
     half_noise: np.ndarray = None,
 ) -> np.ndarray:
@@ -72,13 +74,18 @@ def _only_latin(text: str) -> str:
 
 
 def _s_curve_blend(t_progress: float) -> float:
-    """Keeps Half 1 true to start_rgb, then transitions dramatically around 45%-55%."""
+    """Keeps Half 1 true to start_rgb, then transitions smoothly around 42%-58%."""
     if t_progress <= 0.42:
         return 0.0
     if t_progress >= 0.58:
         return 1.0
     x = (t_progress - 0.42) / 0.16
     return x * x * (3.0 - 2.0 * x)
+
+
+def _fmt_sec(sec: float) -> str:
+    s = max(0, int(sec))
+    return f"{s // 60}:{s % 60:02d}"
 
 
 def _draw_tight_word(mask: Image.Image, word: str, font, font_size: int):
@@ -107,64 +114,118 @@ def _draw_tight_word(mask: Image.Image, word: str, font, font_size: int):
 
 def _draw_hud_overlay(
     img: Image.Image,
+    t_sec: float,
+    total_sec: float,
     t_progress: float,
-    beat_val: float,
-    vocal_val: float,
+    beat_smooth: float,
+    voc_smooth: float,
+    accent_rgb: tuple,
     song_title: str,
     artist: str,
+    pov_hook: str,
     hud_font,
+    pov_font,
+    small_font,
     f_idx: int,
+    handle: str = "@sukun.lyrics",
 ):
-    """Draws minimalist IG-safe top song pill + bottom micro-equalizer & progress bar."""
+    """Draws IG-safe song pill, POV mood line, bass-breathing aura, visualizer, timecode & handle."""
     draw = ImageDraw.Draw(img, "RGBA")
 
-    # 1. Top safe-zone minimalist track header (y = 148)
+    # 1. Top safe-zone minimalist track header (y = 145)
     if song_title:
         label = f"{song_title.lower()}" + (f"  —  {artist.lower()}" if artist else "")
         bb = hud_font.getbbox(label)
         lw = bb[2] - bb[0]
         lh = bb[3] - bb[1]
-        pad_l = 42  # room for crisp vector play triangle
+        pad_l = 42
         px = (WIDTH - (lw + pad_l + 24)) // 2
         py = 145
         draw.rounded_rectangle(
             [(px, py), (px + lw + pad_l + 24, py + lh + 26)],
             radius=22,
             fill=(0, 0, 0, 105),
-            outline=(255, 255, 255, 50),
+            outline=(255, 255, 255, 55),
             width=1,
         )
         cy = py + (lh + 26) // 2
         tx = px + 18
-        draw.polygon([(tx, cy - 7), (tx, cy + 7), (tx + 12, cy)], fill=(255, 255, 255, 215))
-        draw.text((px + pad_l - bb[0], py + 12 - bb[1]), label, font=hud_font, fill=(245, 245, 255, 200))
+        draw.polygon([(tx, cy - 7), (tx, cy + 7), (tx + 12, cy)], fill=(255, 255, 255, 220))
+        draw.text((px + pad_l - bb[0], py + 12 - bb[1]), label, font=hud_font, fill=(245, 245, 255, 210))
 
-    # 2. Bottom IG-safe micro-equalizer + progress line (y = 1440..1510, above IG captions)
+    # 2. Delicate 1-line POV / aesthetic mood hook (lower-mid IG-safe zone y ~ 1295)
+    if pov_hook:
+        clean_hook = _only_latin(pov_hook.lower())
+        if clean_hook:
+            wrapped = textwrap.wrap(clean_hook, width=36)[:2]
+            line_h = 38
+            y_start = 1315 - (len(wrapped) - 1) * (line_h // 2)
+            for li, line_txt in enumerate(wrapped):
+                bb = pov_font.getbbox(line_txt)
+                tw = bb[2] - bb[0]
+                lx = (WIDTH - tw) // 2 - bb[0]
+                ly = y_start + li * line_h - bb[1]
+                draw.text((lx + 2, ly + 2), line_txt, font=pov_font, fill=(0, 0, 0, 150))
+                draw.text((lx, ly), line_txt, font=pov_font, fill=(248, 248, 255, 215))
+
+    # 3. Soft bass-breathing halo aura behind equalizer (feathered rings, zero sharp border)
+    ar, ag, ab = [int(max(60, min(255, c))) for c in accent_rgb]
+    by_mid = 1432
+    rx = int(210 + beat_smooth * 42)
+    ry = int(48 + beat_smooth * 14)
+    for ring_i, factor in enumerate((1.0, 0.78, 0.56, 0.36)):
+        ra = int((4 + min(1.2, beat_smooth) * 7) * (ring_i + 1) / 2.2)
+        rrx = int(rx * factor)
+        rry = int(ry * factor)
+        draw.ellipse([(WIDTH // 2 - rrx, by_mid - rry), (WIDTH // 2 + rrx, by_mid + rry)], fill=(ar, ag, ab, ra))
+
+    # 4. 7-Bar audio-reactive micro-equalizer (y = 1432)
     num_bars = 7
     bar_w = 7
     bar_gap = 14
     span_w = num_bars * bar_w + (num_bars - 1) * bar_gap
     bx0 = (WIDTH - span_w) // 2
-    by_mid = 1455
     for b_i in range(num_bars):
         dist = abs(b_i - 3)
-        phase = 0.65 + 0.35 * math.sin(f_idx * 0.28 + b_i * 1.1)
-        energy = (0.55 * beat_val + 0.45 * vocal_val) * phase * (1.0 - dist * 0.14)
-        bh = max(8, min(46, int(10 + energy * 38)))
+        phase = 0.65 + 0.35 * math.sin(f_idx * 0.25 + b_i * 1.1)
+        energy = (0.55 * beat_smooth + 0.45 * voc_smooth) * phase * (1.0 - dist * 0.13)
+        bh = max(8, min(48, int(10 + energy * 38)))
         x0 = bx0 + b_i * (bar_w + bar_gap)
         draw.rounded_rectangle(
             [(x0, by_mid - bh // 2), (x0 + bar_w, by_mid + bh // 2)],
             radius=3,
-            fill=(255, 255, 255, 165),
+            fill=(255, 255, 255, 185),
         )
 
-    # Progress line (260px wide, 3px tall)
+    # 5. Progress bar + crisp timecode (y = 1482)
     pw = 280
     px0 = (WIDTH - pw) // 2
-    py0 = 1502
-    draw.rounded_rectangle([(px0, py0), (px0 + pw, py0 + 3)], radius=2, fill=(255, 255, 255, 55))
+    py0 = 1482
+    draw.rounded_rectangle([(px0, py0), (px0 + pw, py0 + 3)], radius=2, fill=(255, 255, 255, 60))
     fill_w = max(4, int(pw * t_progress))
-    draw.rounded_rectangle([(px0, py0), (px0 + fill_w, py0 + 3)], radius=2, fill=(255, 255, 255, 200))
+    draw.rounded_rectangle([(px0, py0), (px0 + fill_w, py0 + 3)], radius=2, fill=(255, 255, 255, 215))
+
+    t_cur = _fmt_sec(t_sec)
+    t_tot = _fmt_sec(total_sec)
+    bb_l = small_font.getbbox(t_cur)
+    bb_r = small_font.getbbox(t_tot)
+    lx_t = px0 - (bb_l[2] - bb_l[0]) - 14 - bb_l[0]
+    ly_t = py0 - 7 - bb_l[1]
+    rx_t = px0 + pw + 14 - bb_r[0]
+    ry_t = py0 - 7 - bb_r[1]
+    draw.text((lx_t + 1, ly_t + 1), t_cur, font=small_font, fill=(0, 0, 0, 150))
+    draw.text((lx_t, ly_t), t_cur, font=small_font, fill=(245, 245, 255, 175))
+    draw.text((rx_t + 1, ry_t + 1), t_tot, font=small_font, fill=(0, 0, 0, 150))
+    draw.text((rx_t, ry_t), t_tot, font=small_font, fill=(245, 245, 255, 175))
+
+    # 6. Subtle @sukun.lyrics brand watermark (y = 1525, safely above IG caption UI)
+    if handle:
+        bb_h = small_font.getbbox(handle)
+        hw = bb_h[2] - bb_h[0]
+        hx = (WIDTH - hw) // 2 - bb_h[0]
+        hy = 1525 - bb_h[1]
+        draw.text((hx + 1, hy + 1), handle, font=small_font, fill=(0, 0, 0, 150))
+        draw.text((hx, hy), handle, font=small_font, fill=(255, 255, 255, 145))
 
 
 def compose_studio_reel(
@@ -180,13 +241,25 @@ def compose_studio_reel(
     vocal_env: list = None,     # 30fps normalized vocal intensity
     song_title: str = "",
     artist: str = "",
+    pov_hook: str = "",
     show_lyrics: bool = False,
     white_flash: bool = False,
 ) -> str:
 
     timed_words = timed_words or []
     start_rgb = start_rgb or [22, 32, 95]
-    end_rgb   = end_rgb   or [155, 28, 68]
+    end_rgb   = end_rgb   or [215, 115, 75]
+
+    # Derive vivid split-tone highlight colors (bright & warm/cool, never flat muddy grey)
+    def _derive_split(base_rgb):
+        r, g, b = base_rgb
+        shadow = [max(10, int(r * 0.42)), max(12, int(g * 0.42)), max(18, int(b * 0.48))]
+        mid = [min(255, int(r * 1.15 + 18)), min(255, int(g * 1.15 + 18)), min(255, int(b * 1.15 + 18))]
+        hi = [min(255, int(r * 1.35 + 85)), min(255, int(g * 1.35 + 75)), min(255, int(b * 1.35 + 70))]
+        return shadow, mid, hi
+
+    sh1, mid1, hi1 = _derive_split(start_rgb)
+    sh2, mid2, hi2 = _derive_split(end_rgb)
 
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
@@ -209,7 +282,7 @@ def compose_studio_reel(
             "-vf", crop_filter,
             "-f", "rawvideo",
             "-pix_fmt", "gray",
-            "-t", str(total_sec + 20.0),
+            "-t", str(total_sec + 24.0),
             "-",
         ]
         dec_proc = subprocess.Popen(
@@ -226,6 +299,7 @@ def compose_studio_reel(
     err_fd, err_log_path = tempfile.mkstemp(prefix="ffmpeg_enc_", suffix=".log")
     os.close(err_fd)
 
+    audio_fade = f"afade=t=in:st=0:d=0.6,afade=t=out:st={max(1.0, total_sec - 1.2):.2f}:d=1.2"
     enc_cmd = [
         ffmpeg_exe, "-y",
         "-f", "rawvideo",
@@ -235,6 +309,7 @@ def compose_studio_reel(
         "-i", "-",
         "-ss", str(max(0.0, start_sec)),
         "-i", audio_path,
+        "-af", audio_fade,
         "-c:v", "libx264", "-preset", "fast", "-crf", "21",
         "-maxrate", "8M", "-bufsize", "16M",
         "-pix_fmt", "yuv420p",
@@ -262,11 +337,18 @@ def compose_studio_reel(
             _font_cache[size] = get_poppins_font(size)
         return _font_cache[size]
 
-    hud_font = get_font(25)
+    hud_font   = get_font(25)
+    pov_font   = get_font(29)
+    small_font = get_font(20)
     beat_arr = np.array(beat_env if beat_env and len(beat_env) >= total_frames else [0.35] * total_frames, dtype=np.float32)
     voc_arr  = np.array(vocal_env if vocal_env and len(vocal_env) >= total_frames else [0.40] * total_frames, dtype=np.float32)
 
-    # Preallocate per-frame working buffers to avoid 4GB-RAM fragmentation across 840 frames
+    # Preallocate reusable buffers to prevent memory churn on 4GB systems
+    raw_u8      = np.empty((HEIGHT, WIDTH), dtype=np.uint8)
+    raw_arr     = np.empty((HEIGHT, WIDTH), dtype=np.float32)
+    w_sh        = np.empty((HEIGHT, WIDTH), dtype=np.float32)
+    w_mid       = np.empty((HEIGHT, WIDTH), dtype=np.float32)
+    w_hi        = np.empty((HEIGHT, WIDTH), dtype=np.float32)
     rgb_f       = np.empty((HEIGHT, WIDTH, 3), dtype=np.float32)
     rgb_arr     = np.empty((HEIGHT, WIDTH, 3), dtype=np.uint8)
     scratch_i16 = np.empty((HEIGHT, WIDTH, 3), dtype=np.int16)
@@ -275,47 +357,93 @@ def compose_studio_reel(
     print(f"[Studio] Compositing {total_frames} frames ({total_sec:.0f}s @ {FPS}fps) directly to FFmpeg stream…")
     w_ptr = 0
     num_words = len(timed_words)
-    half_frame = total_frames // 2
+    cut_frames = {total_frames // 3, (2 * total_frames) // 3}
+    dissolve_frames = 10  # 0.33s smooth cross-dissolve on scene jumps
+    dissolve_left = 0
+    prev_snap = None
+    beat_smooth = float(beat_arr[0]) if total_frames > 0 else 0.35
+    voc_smooth  = float(voc_arr[0]) if total_frames > 0 else 0.40
     last_flash_frame = -10
+    half_frame = total_frames // 2
 
     try:
         for f_idx in range(total_frames):
             t_sec      = f_idx / FPS
             t_progress = f_idx / max(total_frames - 1, 1)
 
-            # Mid-reel visual scene cut at 50% to refresh viewer attention
-            if dec_proc and f_idx == half_frame:
-                for _ in range(FPS * 10):
+            # Smooth cross-dissolve scene cuts at ~1/3 and ~2/3 (zero harsh jumps)
+            if dec_proc and f_idx in cut_frames:
+                prev_snap = raw_arr.copy()
+                dissolve_left = dissolve_frames
+                for _ in range(FPS * 5):
                     if len(dec_proc.stdout.read(frame_gray_bytes)) < frame_gray_bytes:
                         break
 
             raw_bytes = dec_proc.stdout.read(frame_gray_bytes) if dec_proc else b""
             if len(raw_bytes) == frame_gray_bytes:
-                raw_arr = np.frombuffer(raw_bytes, dtype=np.uint8).reshape((HEIGHT, WIDTH)).astype(np.float32)
-                raw_arr *= (1.0 / 255.0)
+                np.copyto(raw_u8, np.frombuffer(raw_bytes, dtype=np.uint8).reshape((HEIGHT, WIDTH)))
+                # Subtle Ken Burns slow zoom (1.00x -> 1.06x per scene cycle)
+                seg_len = max(1, total_frames // 3)
+                cycle_t = (f_idx % seg_len) / seg_len
+                zoom = 1.0 + 0.06 * cycle_t
+                if zoom > 1.002:
+                    cw = int(WIDTH / zoom)
+                    ch = int(HEIGHT / zoom)
+                    x0 = (WIDTH - cw) // 2
+                    y0 = (HEIGHT - ch) // 2
+                    crop_im = Image.fromarray(raw_u8[y0 : y0 + ch, x0 : x0 + cw], mode="L")
+                    np.copyto(raw_u8, np.asarray(crop_im.resize((WIDTH, HEIGHT), Image.Resampling.BILINEAR), dtype=np.uint8))
+                np.multiply(raw_u8, 1.0 / 255.0, out=raw_arr, casting="unsafe")
             else:
-                raw_arr = np.full((HEIGHT, WIDTH), 0.35, dtype=np.float32)
+                raw_arr.fill(0.38)
 
-            # Shadow-crushed luminance contrast curve so bright zones & inverted text pop
-            raw_arr -= 0.08
-            raw_arr *= 1.16
-            np.clip(raw_arr, 0.0, 1.0, out=raw_arr)
-            np.power(raw_arr, 1.18, out=raw_arr)
+            if dissolve_left > 0 and prev_snap is not None:
+                alpha_d = 1.0 - (dissolve_left / (dissolve_frames + 1))
+                raw_arr *= alpha_d
+                raw_arr += prev_snap * (1.0 - alpha_d)
+                dissolve_left -= 1
 
+            # Lifted cinematic luminance curve (fixes muddy/too-dark monochrome scenes)
+            np.clip(raw_arr * 1.10, 0.0, 1.0, out=raw_arr)
+            np.power(raw_arr, 0.84, out=raw_arr)
+
+            # 3-stop split-tone interpolation (shadows vs midtones vs bright highlights)
             mix = _s_curve_blend(t_progress)
-            tint_r = start_rgb[0] + (end_rgb[0] - start_rgb[0]) * mix
-            tint_g = start_rgb[1] + (end_rgb[1] - start_rgb[1]) * mix
-            tint_b = start_rgb[2] + (end_rgb[2] - start_rgb[2]) * mix
+            sh_c  = [sh1[i]  + (sh2[i]  - sh1[i])  * mix for i in range(3)]
+            mid_c = [mid1[i] + (mid2[i] - mid1[i]) * mix for i in range(3)]
+            hi_c  = [hi1[i]  + (hi2[i]  - hi1[i])  * mix for i in range(3)]
 
-            np.multiply(raw_arr, tint_r * 1.65, out=rgb_f[:, :, 0])
-            np.multiply(raw_arr, tint_g * 1.65, out=rgb_f[:, :, 1])
-            np.multiply(raw_arr, tint_b * 1.65, out=rgb_f[:, :, 2])
+            # w_sh = (1 - L)^2, w_hi = L^2, w_mid = 1 - w_sh - w_hi = 2*L*(1-L)
+            np.subtract(1.0, raw_arr, out=w_sh)
+            w_sh *= w_sh
+            np.multiply(raw_arr, raw_arr, out=w_hi)
+            np.subtract(1.0, w_sh, out=w_mid)
+            w_mid -= w_hi
+
+            # Base luminance factor softly breathes ±5% with smooth bass energy (never flashes)
+            beat_val = float(beat_arr[f_idx])
+            voc_val  = float(voc_arr[f_idx])
+            beat_smooth = 0.80 * beat_smooth + 0.20 * beat_val
+            voc_smooth  = 0.78 * voc_smooth + 0.22 * voc_val
+            aura_gain = 1.0 + 0.05 * (beat_smooth - 0.35)
+
+            # Video fade-in (0.4s) & fade-out (0.6s) for smooth reel looping
+            fade_mul = 1.0
+            if t_sec < 0.4:
+                fade_mul = t_sec / 0.4
+            elif t_sec > total_sec - 0.6:
+                fade_mul = max(0.0, (total_sec - t_sec) / 0.6)
+
+            for ch_i in range(3):
+                np.multiply(w_sh, sh_c[ch_i], out=rgb_f[:, :, ch_i])
+                rgb_f[:, :, ch_i] += w_mid * mid_c[ch_i]
+                rgb_f[:, :, ch_i] += w_hi * hi_c[ch_i]
+                rgb_f[:, :, ch_i] *= (0.14 + 0.86 * raw_arr) * aura_gain * fade_mul
+
             rgb_f *= _VIGNETTE
             np.clip(rgb_f, 0, 255, out=rgb_f)
             np.copyto(rgb_arr, rgb_f, casting="unsafe")
 
-            beat_val = float(beat_arr[f_idx])
-            voc_val  = float(voc_arr[f_idx])
             prev_avg = float(np.mean(beat_arr[max(0, f_idx - 6) : max(1, f_idx)])) if f_idx > 0 else beat_val
             beat_hit = (beat_val - prev_avg > 0.19) and (f_idx - last_flash_frame >= 6)
 
@@ -332,7 +460,6 @@ def compose_studio_reel(
                 frames_left = max(0, int((timed_words[w_ptr]["end"] - t_sec) * FPS))
                 is_line_end = bool(timed_words[w_ptr].get("is_line_end", False))
 
-            # Optional white beat flash & chromatic split (disabled when white_flash=False)
             if white_flash:
                 if beat_hit or (f_idx == half_frame):
                     last_flash_frame = f_idx
@@ -364,7 +491,6 @@ def compose_studio_reel(
                 _draw_tight_word(text_mask, word_lower, font, font_size)
                 frame_img = ImageChops.difference(frame_img, text_mask)
 
-            # Pixel-mosaic dissolve at line endings & mid-reel cut when enabled
             if show_lyrics and is_line_end and active_word and frames_left <= 3:
                 small = frame_img.resize((WIDTH // 18, HEIGHT // 18), resample=Image.Resampling.NEAREST)
                 frame_img = small.resize((WIDTH, HEIGHT), resample=Image.Resampling.NEAREST)
@@ -372,10 +498,13 @@ def compose_studio_reel(
                 small = frame_img.resize((WIDTH // 18, HEIGHT // 18), resample=Image.Resampling.NEAREST)
                 frame_img = small.resize((WIDTH, HEIGHT), resample=Image.Resampling.NEAREST)
 
-            _draw_hud_overlay(frame_img, t_progress, beat_val, voc_val, song_title, artist, hud_font, f_idx)
+            _draw_hud_overlay(
+                frame_img, t_sec, total_sec, t_progress, beat_smooth, voc_smooth,
+                tuple(hi_c), song_title, artist, pov_hook, hud_font, pov_font, small_font, f_idx,
+            )
 
             np.copyto(rgb_arr, np.asarray(frame_img, dtype=np.uint8))
-            apply_cinema_grain(rgb_arr, intensity=8, scratch_i16=scratch_i16, half_noise=half_noise)
+            apply_cinema_grain(rgb_arr, intensity=7, scratch_i16=scratch_i16, half_noise=half_noise)
             enc_proc.stdin.write(rgb_arr.tobytes())
 
             if f_idx % 120 == 0:
