@@ -2,11 +2,11 @@ name: Auto Post Lyric Reels (2x Daily)
 
 on:
   schedule:
-    # Peak Indian Reels reach windows (UTC = IST - 5h30m):
-    # 1) 05:45 UTC = 11:15 AM IST (late-morning / lunch scroll)
-    # 2) 13:45 UTC = 07:15 PM IST (prime evening peak)
-    - cron: "45 5 * * *"
-    - cron: "45 13 * * *"
+    # Peak Indian Reels reach windows for late-night lyric niche (UTC = IST - 5h30m):
+    # 1) 06:45 UTC = 12:15 PM IST (midday / lunch break scroll)
+    # 2) 15:45 UTC = 09:15 PM IST (night-owl emotional / bedtime saves & shares)
+    - cron: "45 6 * * *"
+    - cron: "45 15 * * *"
   workflow_dispatch:
 
 permissions:
